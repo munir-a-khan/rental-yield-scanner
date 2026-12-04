@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(rental_yield_scanner VERSION 1.0.0 LANGUAGES C)
+include(CTest)
+add_subdirectory(native)
+option(RYS_BUILD_CLIENT "Build the live HTTP client with libcurl" ON)
+if(RYS_BUILD_CLIENT)
+  add_subdirectory(client)
+endif()

@@ -7,7 +7,7 @@
 
 See which GPU rentals could pay for themselves, how much a mined coin would cost, and how long a favorable quote stays visible. RYS compares a rental’s estimated output with bids that could buy that quantity. It tracks each offer locally and requires no wallet or API key.
 
-[Run locally](docs/run.md) · [Download Docker images](https://github.com/munir-a-khan/rental-yield-scanner/releases/latest) · [How the estimates work](docs/methodology.md) · [Coin research](docs/coin-screen.md)
+[Run locally](docs/run.md) · [CLI and HTTP API](docs/api.md) · [C libraries](docs/library.md) · [Agent skill](.agents/skills/rental-yield-scanner/SKILL.md) · [Download Docker images](https://github.com/munir-a-khan/rental-yield-scanner/releases/latest)
 
 ## Quick start
 
@@ -18,6 +18,17 @@ docker compose up --build -d
 ```
 
 The first report appears after the first poll. Compose saves the history between restarts. Stop the service with `docker compose down`. For one scan with Python, run `python3 scan.py once` and open `data/dashboard.html`. [Open the local dashboard](http://127.0.0.1:8787/)
+
+## Use the scanner in another project
+
+| Interface | Start here |
+| --- | --- |
+| Terminal | `python3 cli.py offers --coin PRL --state positive` lists modeled opportunities. Add `--json` for structured output. |
+| Local HTTP | `GET /api/v1/status`, `/api/v1/offers` and `/api/v1/windows` share a versioned schema. [OpenAPI description](openapi.json) |
+| Native C | Price a batch in-process with `librysquote`, or read live offers from the local service with `librysclient`. [Build and link](docs/library.md) · [Measured performance](docs/native-performance.md) |
+| Agents | Use the repository's `rental-yield-scanner` skill or import the OpenAPI document into a client that can reach your local service. [Skill instructions](.agents/skills/rental-yield-scanner/SKILL.md) |
+
+Without Docker, run `python3 service.py` for the dashboard, API and background polling on loopback. The CLI can also read saved snapshots offline. [CLI examples](docs/api.md) · [Economics](docs/methodology.md)
 
 ## Reading the dashboard
 

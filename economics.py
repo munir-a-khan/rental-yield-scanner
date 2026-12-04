@@ -3,6 +3,8 @@
 import math
 from typing import NamedTuple
 
+from native_quote import INSUFFICIENT_DEPTH, OK, bid_proceeds, quote_batch
+
 
 class Profile(NamedTuple):
     watts: int
@@ -55,70 +57,71 @@ for coin, algorithm, benchmarks in (
 
 
 
-def bid_proceeds(bids, quantity):
-    """Fill one modeled sale, consuming bids from best to worst."""
-    remaining = quantity
-    proceeds = 0.0
-    for price, size in bids:
-        take = min(remaining, size)
-        proceeds += take * price
-        remaining -= take
-        if remaining <= quantity * 1e-12:
-            return proceeds
-    return None
-
-
 def evaluate(offer, coin, market, assumptions):
-    row = dict(offer, coin=coin, state="unknown", reason="", hashrate=None,
-               unit=HASH_UNITS[coin], total_hour=None,
-               profit_hour=None, daily_profit=None, revenue_hour=None,
-               coins_day=None, cost_coin=None, sale_coin=None, payback_minutes=None,
-               since=None, seconds=0, samples=0)
-    transfer = (row["down_gb"] * assumptions["download_gb"]
-                + row["up_gb"] * assumptions["upload_gb"])
-    hours = assumptions["average_hours"]
-    if offer.get("max_hours") is not None:
-        hours = min(hours, offer["max_hours"])
-    row["session_hours"] = hours
-    if hours <= 0:
-        row["reason"] = "Advertised contract has expired"
-        return row
-    row["total_hour"] = row["price_hour"] + transfer / hours
-    if offer.get("flags"):
-        row["reason"] = "; ".join(offer["flags"])
-        return row
-    profiles = PROFILES.get((coin, offer["gpu"]), ())
-    if not profiles:
-        row["reason"] = "No verified GPU benchmark for this coin"
-        return row
-    power = offer.get("power_w") or 0
-    profile = next((p for p in profiles if power >= p.watts), None)
-    if not profile:
-        row["reason"] = f"Power ceiling below the {profiles[-1].watts} W benchmark or unavailable"
-        return row
-    row.update(hashrate=profile.rate, benchmark_url=profile.source, profile_note=profile.note)
-    if market is None:
-        row["reason"] = "Fresh pool rate and sell bids unavailable"
-        return row
-    miner_factor = 1.0 - (assumptions["qtc_miner_fee"] if coin == "QTC" else MINER_FEES.get(coin, 0))
-    quantity = (profile.rate * market["coins_per_unit_day"]
-                * assumptions["productive"] * miner_factor)
-    row["coins_day"] = quantity
-    row["cost_coin"] = row["total_hour"] * 24 / quantity
-    session_quantity = quantity * hours / 24
-    proceeds = bid_proceeds(market["bids"], session_quantity)
-    if proceeds is None:
-        row["reason"] = "Insufficient visible bids to sell this rental's estimated output"
-        return row
-    revenue = proceeds * (1.0 - assumptions["sell_fee"]) / hours
-    profit = revenue - row["total_hour"]
-    row.update(revenue_hour=revenue, profit_hour=profit, daily_profit=profit * 24,
-               sale_coin=revenue * 24 / quantity)
-    row["state"] = "flat" if abs(profit) < 1e-9 else ("positive" if profit > 0 else "negative")
-    spread = revenue - row["price_hour"]
-    if spread > 0:
-        row["payback_minutes"] = 60 * transfer / spread
-    return row
+    """Compatibility entry point for one hypothetical rental."""
+    return evaluate_batch([offer], coin, market, assumptions)[0]
+
+
+def evaluate_batch(offers, coin, market, assumptions, *, backend="auto"):
+    """Evaluate each offer independently against one coin's full order book."""
+    rows, prepared, inputs = [], [], []
+    unit = HASH_UNITS[coin]
+    for offer in offers:
+        row = dict(offer, coin=coin, state="unknown", reason="", hashrate=None,
+                   unit=unit, total_hour=None, profit_hour=None, daily_profit=None,
+                   revenue_hour=None, coins_day=None, cost_coin=None, sale_coin=None,
+                   payback_minutes=None, since=None, seconds=0, samples=0)
+        rows.append(row)
+        transfer = (row["down_gb"] * assumptions["download_gb"]
+                    + row["up_gb"] * assumptions["upload_gb"])
+        hours = assumptions["average_hours"]
+        if offer.get("max_hours") is not None:
+            hours = min(hours, offer["max_hours"])
+        row["session_hours"] = hours
+        if hours <= 0:
+            row["reason"] = "Advertised contract has expired"
+            continue
+        total_hour = row["price_hour"] + transfer / hours
+        if not math.isfinite(total_hour):
+            row["reason"] = "Invalid or out-of-range rental cost"
+            continue
+        row["total_hour"] = total_hour
+        if offer.get("flags"):
+            row["reason"] = "; ".join(offer["flags"])
+            continue
+        profiles = PROFILES.get((coin, offer["gpu"]), ())
+        if not profiles:
+            row["reason"] = "No verified GPU benchmark for this coin"
+            continue
+        power = offer.get("power_w") or 0
+        profile = next((p for p in profiles if power >= p.watts), None)
+        if not profile:
+            row["reason"] = f"Power ceiling below the {profiles[-1].watts} W benchmark or unavailable"
+            continue
+        row.update(hashrate=profile.rate, benchmark_url=profile.source, profile_note=profile.note)
+        if market is None or market.get("coin", coin) != coin:
+            row["reason"] = "Fresh pool rate and sell bids unavailable"
+            continue
+        prepared.append(row)
+        inputs.append((profile.rate, row["price_hour"], transfer, hours))
+
+    if inputs:
+        miner_fee = assumptions["qtc_miner_fee"] if coin == "QTC" else MINER_FEES.get(coin, 0)
+        quotes = quote_batch(inputs, market["bids"], unit=unit, pool_rate=market["coins_per_unit_day"],
+                             productive=assumptions["productive"], miner_fee=miner_fee,
+                             sale_fee=assumptions["sell_fee"], backend=backend)
+        for row, q in zip(prepared, quotes):
+            if q.status not in (OK, INSUFFICIENT_DEPTH):
+                row["reason"] = "Invalid or out-of-range market, order book or rental inputs"
+                continue
+            row.update(total_hour=q.total_hour, coins_day=q.coins_day, cost_coin=q.cost_coin)
+            if q.status == INSUFFICIENT_DEPTH:
+                row["reason"] = "Insufficient visible bids to sell this rental's estimated output"
+                continue
+            row.update(revenue_hour=q.revenue_hour, profit_hour=q.profit_hour, daily_profit=q.daily_profit,
+                       sale_coin=q.sale_coin, payback_minutes=q.payback_minutes)
+            row["state"] = "flat" if abs(q.profit_hour) < 1e-9 else ("positive" if q.profit_hour > 0 else "negative")
+    return rows
 
 
 def validate_settings(data):

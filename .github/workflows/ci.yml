@@ -20,7 +20,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Run unit tests
+      - name: Build C libraries and exercise external callers
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+      - name: Run scanner and binding tests
+        env:
+          RYS_QUOTE_LIBRARY: ${{ github.workspace }}/build/native/librysquote.so
         run: python3 -m unittest discover -p 'test_*.py' -v
       - name: Build and verify native container
         run: |
@@ -31,6 +38,7 @@ jobs:
           test "$(docker image inspect scanner:ci --format '{{.Architecture}}')" = '${{ matrix.arch }}'
           docker run --rm --network none scanner:ci curl --version
           docker run --rm --network none scanner:ci python3 -c "import sqlite3, ssl, scan; assert sqlite3.sqlite_version"
+          docker run --rm --network none scanner:ci python3 -c "from native_quote import backend_name; assert backend_name() == 'native'"
       - name: Exercise offline startup, HTTP routes, storage and shutdown
         run: |
           docker run -d --name scanner-check --init --network none \
@@ -42,6 +50,8 @@ jobs:
           done
           docker exec scanner-check curl -fsS http://127.0.0.1:8787/healthz
           docker exec scanner-check curl -fsS --output /dev/null http://127.0.0.1:8787/dashboard.html
+          docker exec scanner-check python3 cli.py status --json
+          docker exec scanner-check curl -fsS --output /dev/null http://127.0.0.1:8787/api/v1/openapi.json
           for path in history.sqlite3 settings.json .env data/; do
             test "$(docker exec scanner-check curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8787/$path")" = 404
           done

@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Thread
 
+from scanner_api import QueryError, SnapshotCache, SnapshotError, parse_query, query_snapshot, validate_query
+
 
 APP_DIR = Path(__file__).resolve().parent
 
@@ -27,6 +29,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def respond(self, send_body):
         # Routes never map a user-supplied path to disk.
         path = self.path.partition("?")[0]
+        if path.startswith("/api/"):
+            self.api_response(path, send_body)
+            return
         if path not in ("/", "/dashboard.html", "/healthz"):
             self.reply(404, b"Not found\n", send_body)
             return
@@ -59,6 +64,44 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if send_body:
                 shutil.copyfileobj(document, self.wfile)
 
+    def api_response(self, path, send_body):
+        if path == "/api/v1/openapi.json":
+            try:
+                if self.path.partition("?")[2]:
+                    raise QueryError("Unsupported query parameter")
+                spec = (APP_DIR / "openapi.json").read_bytes()
+                self.headers_for(200, "application/json; charset=utf-8", len(spec))
+                if send_body:
+                    self.wfile.write(spec)
+                return
+            except OSError:
+                self.api_error(503, "spec_unavailable", "API specification unavailable", send_body)
+            except QueryError as exc:
+                self.api_error(400, "invalid_query", str(exc), send_body)
+            return
+        routes = {f"/api/v1/{name}": name for name in ("status", "offers", "windows")}
+        if path not in routes:
+            self.api_error(404, "not_found", "Unknown API resource", send_body)
+            return
+        try:
+            params = parse_query(self.path.partition("?")[2])
+            validate_query(routes[path], params)
+            result = query_snapshot(self.server.snapshots.read(), routes[path], params)
+            self.json_reply(200, result, send_body)
+        except QueryError as exc:
+            self.api_error(400, "invalid_query", str(exc), send_body)
+        except (OSError, SnapshotError):
+            self.api_error(503, "snapshot_unavailable", "Waiting for a valid completed scan", send_body)
+
+    def api_error(self, status, code, message, send_body):
+        self.json_reply(status, {"schema_version": 1, "error": {"code": code, "message": message}}, send_body)
+
+    def json_reply(self, status, result, send_body):
+        data = json.dumps(result, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        self.headers_for(status, "application/json; charset=utf-8", len(data))
+        if send_body:
+            self.wfile.write(data)
+
     def reply(self, status, message, send_body):
         self.headers_for(status, "text/plain; charset=utf-8", len(message))
         if send_body:
@@ -77,13 +120,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def log_request(self, code="-", size="-"):
-        if self.path != "/healthz":
-            super().log_request(code, size)
+        path = getattr(self, "path", "").partition("?")[0]
+        if path == "/healthz":
+            return
+        allowed = ("/", "/dashboard.html", "/api/v1/status", "/api/v1/offers",
+                   "/api/v1/windows", "/api/v1/openapi.json")
+        self.log_message('"%s %s" %s %s', self.command, path if path in allowed else "(unknown route)", code, size)
 
 
 def make_server(address, report_file, config_file):
     server = ThreadingHTTPServer(address, DashboardHandler)
     server.report_file = report_file
+    server.snapshots = SnapshotCache(report_file)
     server.started_at = time.time()
     server.config_file = config_file
     return server

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Rental Yield Scanner"
+  short_description: "Compare GPU rental yields and observed offer durations"
+  default_prompt: "Use $rental-yield-scanner to compare the current GPU rental offers and their observed profitable windows."

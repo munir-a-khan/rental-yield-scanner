@@ -6,6 +6,8 @@ import os
 import tempfile
 from pathlib import Path
 
+from scanner_api import FOOTER
+
 
 # Filter field geometry follows Figma SDS SelectField, mapped in figma/sds
 # at 05525f75192a3aa5d5690c5e41277ebd19d2efe1 (node 2136:2336).
@@ -20,12 +22,17 @@ def write_report(path, data):
     payload = payload.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
     temp_name = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, delete=False
-        ) as handle:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, delete=False) as handle:
             temp_name = handle.name
             logo = base64.b64encode(_LOGO_PATH.read_bytes()).decode("ascii")
-            handle.write(_PAGE.replace("__RYS_LOGO__", logo).replace("__SCAN_PAYLOAD__", payload))
+            before, after = _PAGE.replace("__RYS_LOGO__", logo).split("__SCAN_PAYLOAD__")
+            handle.write(before.encode("utf-8"))
+            offset = handle.tell()
+            encoded = payload.encode("ascii")
+            handle.write(encoded)
+            handle.write(after.encode("utf-8"))
+            # The dashboard and API read the same JSON bytes from one atomic file.
+            handle.write(FOOTER % (offset, len(encoded)))
         os.replace(temp_name, path)
     finally:
         if temp_name:

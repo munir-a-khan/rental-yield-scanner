@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 
-from economics import COINS, GPUS, MINER_FEES, PROFILES, evaluate, validate_settings
+from economics import COINS, GPUS, MINER_FEES, PROFILES, evaluate_batch, validate_settings
 from history import get_summary, record
 from markets import BOOK_MAX_AGE, POOL_MAX_AGE, cash_timing, get_market
 from rentals import get_offers
@@ -60,12 +60,12 @@ def scan(data_dir, config_path):
     settings = validate_settings(json.loads(config_path.read_text()))
     interval = settings["interval"]
     now, groups, markets, errors = collect(interval)
-    rows = [evaluate(offer, coin, markets.get(coin), settings)
-            for group in groups.values() for offer in group["offers"] for coin in COINS]
+    offers = [offer for group in groups.values() for offer in group["offers"]]
+    rows = [row for coin in COINS for row in evaluate_batch(offers, coin, markets.get(coin), settings)]
     for row in rows:
         row["cash_timing"] = cash_timing(row, markets.get(row["coin"]), row["session_hours"])
     # A change of benchmark, cost assumptions or earnings model starts a new window.
-    policy = [settings, [[*key, values] for key, values in sorted(PROFILES.items())], MINER_FEES, 4]
+    policy = [settings, [[*key, values] for key, values in sorted(PROFILES.items())], MINER_FEES, 5]
     policy_id = hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
     history = record(data_dir / "history.sqlite3", now, interval, rows, groups, errors, policy_id)
     rows.sort(key=lambda r: (r["state"] == "unknown", -(r["profit_hour"] or 0), r["id"]))

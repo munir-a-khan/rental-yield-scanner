@@ -9,6 +9,17 @@
 !rentals.py
 !report.py
 !service.py
+!scanner_api.py
+!cli.py
+!openapi.json
+!native_quote.py
+!native/
+native/*
+!native/Makefile
+!native/include/
+!native/include/rys_quote.h
+!native/src/
+!native/src/rys_quote.c
 !docs/
 docs/*
 !docs/media/

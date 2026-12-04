@@ -1,0 +1,28 @@
+include(GNUInstallDirs)
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+  pkg_check_modules(RYS_CURL QUIET IMPORTED_TARGET libcurl)
+endif()
+if(TARGET PkgConfig::RYS_CURL)
+  set(rys_curl_target PkgConfig::RYS_CURL)
+else()
+  find_package(CURL REQUIRED)
+  set(rys_curl_target CURL::libcurl)
+endif()
+add_library(rysclient rys_client.c)
+target_compile_features(rysclient PRIVATE c_std_11)
+target_include_directories(rysclient PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+target_link_libraries(rysclient PRIVATE ${rys_curl_target})
+set_target_properties(rysclient PROPERTIES VERSION 1.0.0 SOVERSION 1 WINDOWS_EXPORT_ALL_SYMBOLS ON)
+install(TARGETS rysclient)
+install(FILES rys_client.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+add_executable(rys-live example.c)
+target_link_libraries(rys-live PRIVATE rysclient)
+if(BUILD_TESTING)
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  add_test(NAME rys_local_http
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_http.py $<TARGET_FILE:rys-live>)
+endif()
