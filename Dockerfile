@@ -9,6 +9,7 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY scan.py settings.json economics.py history.py markets.py netread.py rentals.py report.py service.py ./
+COPY docs/media/rys-logo.svg ./docs/media/rys-logo.svg
 ENV SCANNER_DATA_DIR=/data \
     SCANNER_BIND_ADDRESS=0.0.0.0 \
     PYTHONDONTWRITEBYTECODE=1 \

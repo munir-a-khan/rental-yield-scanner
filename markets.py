@@ -21,6 +21,14 @@ BIGONE = "https://big.one/api/v3/asset_pairs/QTC-USDT"
 BIGONE_DEPTH = BIGONE + "/depth?limit=50"
 BIGONE_TRADES = BIGONE + "/trades?limit=5"
 BIGONE_PAIRS = "https://big.one/api/v3/asset_pairs"
+GATE_SPOT = "https://api.gateio.ws/api/v4/spot"
+KRYPTEX = "https://pool.kryptex.com"
+# Kryptex pool identity, algorithm and a separately operated chain-tip witness.
+PPS_MARKETS = {
+    "RVN": ("Ravencoin", "KawPow", "https://rvn.2miners.com/api/stats"),
+    "ERG": ("Ergo", "Autolykos", "https://erg.2miners.com/api/stats"),
+    "CFX": ("Conflux", "Octopus", "https://conflux.herominers.com/api/stats"),
+}
 
 # Pool estimates may be cached for a minute. Orders require a newer observation.
 POOL_MAX_AGE = 300
@@ -248,12 +256,88 @@ def _quantus():
     }
 
 
+def _gate_book(coin, name):
+    pair_id = f"{coin}_USDT"
+    pair_url = f"{GATE_SPOT}/currency_pairs/{pair_id}"
+    pair, _ = _read(pair_url, 3600)
+    if ((pair["id"], pair["base"], pair["base_name"], pair["quote"]) != (pair_id, coin, name, "USDT")
+            or pair["trade_status"] not in ("tradable", "sellable") or pair["type"] != "normal"):
+        raise UntradeablePair(f"Gate {pair_id} identity or sell status could not be verified")
+    depth_url = f"{GATE_SPOT}/order_book?currency_pair={pair_id}&limit=50&with_id=true"
+    book, http_time = _read(depth_url, BOOK_MAX_AGE)
+    bids = _validate_book(book["bids"], [level[0] for level in book["asks"]])
+    book_time = min(http_time, _fresh(book["current"] / 1000, BOOK_MAX_AGE, "Gate snapshot"),
+                    _fresh(book["update"] / 1000, BOOK_MAX_AGE, "Gate last book change"))
+    digits = pair["amount_precision"]
+    if type(digits) is not int or not 0 <= digits <= 16:
+        raise ValueError("Invalid Gate amount precision")
+    rules = {"order_min_coins": _optional_number(pair.get("min_base_amount")),
+             "order_min_quote": _number(pair["min_quote_amount"], "Gate minimum quote value"),
+             "quantity_decimals": digits, "exchange_rules_source": pair_url,
+             "quote_currency": "USDT"}
+    return bids, book_time, depth_url, rules
+
+
+def _kryptex_pps(coin):
+    name, algorithm, witness_url = PPS_MARKETS[coin]
+    slug = coin.lower()
+    revenue_url = f"{KRYPTEX}/api/v1/daily-revenue/{slug}?hashrate=1000000"
+    info_url = f"{KRYPTEX}/{slug}/api/v1/pool/info"
+    estimate, rate_time = _read(revenue_url, POOL_MAX_AGE)
+    info, info_time = _read(info_url, POOL_MAX_AGE)
+    if ((info["ticker"], info["name"], info["algo"], info["fee_type"]) != (slug, name, algorithm, "PPS+")
+            or "pps" not in info["modes"] or info["directMining"] is not True):
+        raise ValueError("Unexpected Kryptex mining asset, algorithm or payout scheme")
+    _number(info["valid"], "recent valid pool shares")
+    _number(info["workers"], "active pool workers")
+    _number(info["hashrate"], "active pool hashrate")
+    fee = float(info["commission"]["PPS+"])
+    if not 0 <= fee < 1:
+        raise ValueError("Invalid Kryptex PPS+ pool fee")
+    rate = _number(estimate, f"Kryptex {coin}/MH/s/day") * (1 - fee)
+
+    # The calculator has no embedded clock. Verify the pool's reported chain
+    # height against an independent, recently updated node for the same chain.
+    witness, witness_http = _read(witness_url, POOL_MAX_AGE)
+    if coin == "CFX":
+        if witness["config"]["coin"].lower() != "conflux":
+            raise ValueError("Unexpected HeroMiners chain")
+        node = witness["lastblock"]
+        tip_time = _fresh(node["timestamp"], POOL_MAX_AGE, "HeroMiners CFX block")
+    else:
+        node = next((n for n in witness["nodes"] if n["name"] == f"{slug}_pplns"), None)
+        if not node:
+            raise ValueError(f"2Miners {coin} node missing")
+        tip_time = _fresh(node["lastBeat"], POOL_MAX_AGE, "2Miners node heartbeat")
+    block_time = _number(info["block_time"], "target block interval")
+    height_difference = abs(_number(node["height"], "reference block height")
+                            - _number(info["height"], "Kryptex block height"))
+    if height_difference > max(3, math.ceil(POOL_MAX_AGE / block_time)):
+        raise ValueError(f"Kryptex {coin} chain height differs from independent node by {height_difference:g}")
+    bids, book_time, book_url, rules = _gate_book(coin, name)
+    rules.update(payout_min=_optional_number(info.get("minpay")), payout_default=_optional_number(info.get("defpay")),
+                 block_seconds=block_time, maturity_blocks=_optional_number(info.get("blocks_for_maturation")),
+                 cadence="hourly after the wallet threshold", pool_rules_source=f"{KRYPTEX}/en/{slug}")
+    return {
+        "coin": coin, "coins_per_unit_day": rate, "bids": bids,
+        "pool_time": min(rate_time, info_time, witness_http, tip_time), "book_time": book_time,
+        "pool_source": revenue_url, "book_source": book_url, "witness_source": witness_url, "settlement": rules,
+        "payout_note": f"{coin} per MH/s/day. Kryptex PPS+ calculator with a conservative {fee:.2%} "
+                       "pool-fee reserve. Gate quotes USDT, valued at USD parity.",
+    }
+
+
 def get_market(coin):
     """Return one complete, fresh estimate or raise an error with its source."""
-    if coin not in ("PRL", "QTC"):
+    if coin not in ("PRL", "QTC") and coin not in PPS_MARKETS:
         raise ValueError(f"Unsupported coin: {coin}")
     try:
-        market = _pearl() if coin == "PRL" else _quantus()
+        if coin == "PRL":
+            market = _pearl()
+        elif coin == "QTC":
+            market = _quantus()
+        else:
+            market = _kryptex_pps(coin)
         _fresh(market["pool_time"], POOL_MAX_AGE, f"{coin} payout")
         _fresh(market["book_time"], BOOK_MAX_AGE, f"{coin} depth")
         return market

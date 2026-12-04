@@ -53,3 +53,22 @@ The scanner tracks each combination of coin, GPU model, rental type and provider
 Suppose scans at 12:00 and 12:01 are positive, then the listing leaves the results at 12:02. The recorded positive span is 60 seconds. The change occurred at an unknown time if a change happened at all. A listing could also have changed twice between polls. Windows open at shutdown have unobserved endings, and very brief opportunities can escape observation entirely. The distribution of recorded spans therefore cannot establish the probability that an offer will remain available long enough to mine. Turnbull formalizes estimation under interval censoring. The scanner reports direct observations and fits no survival model. [Turnbull's original paper](https://doi.org/10.1111/j.2517-6161.1976.tb01597.x)
 
 For reproducible comparisons, retain the polling interval, model assumptions, quote timestamps, and coverage. The network measurement framework in RFC 2330 distinguishes an individual observation from the sampling process that generated it. Accordingly, the dashboard reports source times and failures. A fresh HTTP response can still carry an old market event, so the adapters check source timestamps or a recent trade/block where available. A stale report remains readable with its observation time. [RFC 2330](https://www.rfc-editor.org/rfc/rfc2330) · [Source validation](../markets.py)
+
+## Read a result
+
+| Dashboard field | Interpretation |
+| --- | --- |
+| Total cost / h | Provider quote with configured disk, plus estimated transfer charges spread across a rental. An interruptible quote is a bid floor. |
+| Revenue / h | Proceeds after fees for this rental’s expected output sold through the current bid book, divided by modeled session hours. |
+| Net / h | Estimated revenue minus total cost. Sort by **Closest to break-even** to inspect narrow misses. |
+| Cost and net sale price per coin | Total session cost / session coins, compared with sale proceeds after fees / those same coins. |
+| Session cash timing | Whether expected output from one rental clears the pool and exchange size thresholds from zero balances. The sources section lists maturity and batch timing. |
+| Net / 24 h | Hourly net × 24. This extrapolates the observed margin beyond a shorter session. |
+| Positive span | Elapsed time between the first and most recent consecutive positive observations for one offer and coin. One sample spans zero seconds. |
+| Unknown | A required market, benchmark, hardware, or freshness check failed. The row gives the reason. |
+
+## Earlier work
+
+Leveraged Gnome's rental-cost calculation inspired the comparison. His companion material explains accepted work, fees, and retrospective accounting. This scanner independently implements public quote collection and candidate-window tracking. [Original video](https://www.youtube.com/watch?v=bycNMRw5LLs&t=139s) · [Creator's economics notes at a pinned revision](https://github.com/Gnome101/pearl-cloud-mining-skill/blob/ff9b4c8311d9d4e223fbec569dc747f17a50e536/skills/pearl-cloud-mining/references/economics-and-auditing.md)
+
+MultiPoolMiner and RainbowMiner benchmark rigs and switch among mining pools or algorithms. This independently written scanner evaluates prospective rental offers and records their observed profitable intervals before any hardware is leased. [MultiPoolMiner source](https://github.com/MultiPoolMiner/MultiPoolMiner/tree/d009ddea0b0a815f5a2fbc3aaf1266cb1bd5fb23) · [RainbowMiner source](https://github.com/RainbowMiner/RainbowMiner/tree/174f6cc6d51d2a49e575bb26da6bdb1f81f2c2e2)

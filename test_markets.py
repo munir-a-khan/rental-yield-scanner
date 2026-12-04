@@ -108,3 +108,54 @@ class MarketFeedTests(unittest.TestCase):
         pair.update(status="online", wsname="OTHER/USD")
         with self.assertRaisesRegex(ValueError, "market identity"):
             markets.get_market("PRL")
+
+    def pps_fixtures(self, coin):
+        name, algorithm, witness_url = markets.PPS_MARKETS[coin]
+        slug = coin.lower()
+        info = {"ticker": slug, "name": name, "algo": algorithm, "fee_type": "PPS+",
+                "directMining": True, "valid": 15, "workers": 4, "hashrate": 2000,
+                "modes": ["pps"], "commission": {"PPS+": .01}, "block_time": 60,
+                "height": 100, "minpay": 1, "defpay": 10}
+        self.data[f"{markets.KRYPTEX}/{slug}/api/v1/pool/info"] = info
+        self.data[f"{markets.KRYPTEX}/api/v1/daily-revenue/{slug}?hashrate=1000000"] = 2.5
+        node = {"name": f"{slug}_pplns", "height": 101, "lastBeat": self.now}
+        self.data[witness_url] = {"nodes": [node], "config": {"coin": "Conflux"},
+                                  "lastblock": {"height": 101, "timestamp": self.now}}
+        pair = {"id": f"{coin}_USDT", "base": coin, "base_name": name, "quote": "USDT",
+                "trade_status": "tradable", "type": "normal", "amount_precision": 2,
+                "min_quote_amount": "1", "min_base_amount": "0.001"}
+        self.data[f"{markets.GATE_SPOT}/currency_pairs/{coin}_USDT"] = pair
+        book = {"bids": [["1", "3"], ["0.5", "4"]], "asks": [["1.1", "20"]],
+                "current": self.now * 1000, "update": (self.now - 3) * 1000}
+        self.data[f"{markets.GATE_SPOT}/order_book?currency_pair={coin}_USDT&limit=50&with_id=true"] = book
+        return info, node, pair, book
+
+    def test_kryptex_mh_rates_gate_depth_and_normalized_units(self):
+        for coin in markets.PPS_MARKETS:
+            self.pps_fixtures(coin)
+            with self.subTest(coin=coin):
+                market = markets.get_market(coin)
+                self.assertAlmostEqual(market["coins_per_unit_day"], 2.475)
+                self.assertEqual(market["bids"], [[1, 3], [.5, 4]])
+                self.assertEqual(market["book_time"], self.now - 3)
+                self.assertEqual(market["settlement"]["order_min_quote"], 1)
+
+    def test_kryptex_pps_rejects_unverified_chain_or_dead_pool(self):
+        info, node, _, _ = self.pps_fixtures("RVN")
+        node["height"] = 20
+        with self.assertRaisesRegex(ValueError, "chain height"):
+            markets.get_market("RVN")
+        node["height"] = 100
+        info["valid"] = 0
+        with self.assertRaisesRegex(ValueError, "valid pool shares"):
+            markets.get_market("RVN")
+
+    def test_gate_rejects_stale_book_and_incorrect_pair(self):
+        _, _, pair, book = self.pps_fixtures("ERG")
+        book["update"] = (self.now - 1800) * 1000
+        with self.assertRaisesRegex(ValueError, "freshness"):
+            markets.get_market("ERG")
+        book["update"] = self.now * 1000
+        pair["base_name"] = "Another asset"
+        with self.assertRaisesRegex(ValueError, "identity"):
+            markets.get_market("ERG")

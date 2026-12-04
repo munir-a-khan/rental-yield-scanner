@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 
-from economics import COINS, GPUS, PROFILES, evaluate, validate_settings
+from economics import COINS, GPUS, MINER_FEES, PROFILES, evaluate, validate_settings
 from history import get_summary, record
 from markets import BOOK_MAX_AGE, POOL_MAX_AGE, cash_timing, get_market
 from rentals import get_offers
@@ -25,8 +25,8 @@ KINDS = ("interruptible", "on-demand")
 
 def collect(interval):
     groups, markets, errors = {}, {}, []
-    # Separate pools prevent a busy rental endpoint from delaying both coins.
-    with ThreadPoolExecutor(max_workers=2) as market_pool, ThreadPoolExecutor(max_workers=2) as rental_pool:
+    # Separate pools prevent a busy rental endpoint from delaying coin data.
+    with ThreadPoolExecutor(max_workers=min(5, len(COINS))) as market_pool, ThreadPoolExecutor(max_workers=2) as rental_pool:
         jobs = {market_pool.submit(get_market, coin): coin for coin in COINS}
         for gpu in GPUS:
             for kind in KINDS:
@@ -65,7 +65,7 @@ def scan(data_dir, config_path):
     for row in rows:
         row["cash_timing"] = cash_timing(row, markets.get(row["coin"]), row["session_hours"])
     # A change of benchmark, cost assumptions or earnings model starts a new window.
-    policy = [settings, [[*key, values] for key, values in sorted(PROFILES.items())], 3]
+    policy = [settings, [[*key, values] for key, values in sorted(PROFILES.items())], MINER_FEES, 4]
     policy_id = hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
     history = record(data_dir / "history.sqlite3", now, interval, rows, groups, errors, policy_id)
     rows.sort(key=lambda r: (r["state"] == "unknown", -(r["profit_hour"] or 0), r["id"]))

@@ -9,3 +9,8 @@
 !rentals.py
 !report.py
 !service.py
+!docs/
+docs/*
+!docs/media/
+docs/media/*
+!docs/media/rys-logo.svg

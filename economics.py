@@ -14,7 +14,10 @@ class Profile(NamedTuple):
 PEARL_BENCH = "https://redpearlminer.com/pearl-hashrate"
 GPU_BENCH = "https://pool.kryptex.com/en/device/gpu/nvidia/nvidia-geforce-rtx-"
 GPUS = ("RTX 4090", "RTX 5080", "RTX 5090")
-COINS = ("PRL", "QTC")
+HASH_UNITS = {"PRL": "TH/s", "QTC": "GH/s", "RVN": "MH/s", "ERG": "MH/s", "CFX": "MH/s"}
+COINS = tuple(HASH_UNITS)
+# Rigel publishes algorithm-specific dev fees. PRL rates already include the fee.
+MINER_FEES = {"RVN": .01, "ERG": .01, "CFX": .02}
 # Use the first profile whose power requirement the host can meet. Rates for
 # PRL already account for miner fees. Lower-power tuned profiles use a discount.
 PROFILES = {
@@ -37,6 +40,19 @@ PROFILES = {
     ("QTC", "RTX 5080"): [Profile(245, 1.04, GPU_BENCH + "5080", "Kryptex GPU estimate at 245 W.")],
     ("QTC", "RTX 5090"): [Profile(525, 1.81, GPU_BENCH + "5090", "Kryptex GPU estimate at 525 W.")],
 }
+# Kryptex's single-card figures are gross. Power is the published benchmark
+# draw and hosts below it cannot be priced using that benchmark.
+for coin, algorithm, benchmarks in (
+    ("RVN", "KawPow", [(330, 65), (250, 56.08), (460, 100.5)]),
+    ("ERG", "Autolykos2", [(240, 265), (175, 315), (295, 575)]),
+    ("CFX", "Octopus", [(280, 116.66), (235, 111.65), (485, 210)]),
+):
+    for model, (watts, rate) in zip(("4090", "5080", "5090"), benchmarks):
+        PROFILES[(coin, "RTX " + model)] = [
+            Profile(watts, rate, GPU_BENCH + model,
+                    f"Kryptex {algorithm} benchmark at {watts} W. Rigel developer fee {MINER_FEES[coin]:.0%}.")
+        ]
+
 
 
 def bid_proceeds(bids, quantity):
@@ -54,7 +70,7 @@ def bid_proceeds(bids, quantity):
 
 def evaluate(offer, coin, market, assumptions):
     row = dict(offer, coin=coin, state="unknown", reason="", hashrate=None,
-               unit="TH/s" if coin == "PRL" else "GH/s", total_hour=None,
+               unit=HASH_UNITS[coin], total_hour=None,
                profit_hour=None, daily_profit=None, revenue_hour=None,
                coins_day=None, cost_coin=None, sale_coin=None, payback_minutes=None,
                since=None, seconds=0, samples=0)
@@ -71,7 +87,10 @@ def evaluate(offer, coin, market, assumptions):
     if offer.get("flags"):
         row["reason"] = "; ".join(offer["flags"])
         return row
-    profiles = PROFILES[(coin, offer["gpu"])]
+    profiles = PROFILES.get((coin, offer["gpu"]), ())
+    if not profiles:
+        row["reason"] = "No verified GPU benchmark for this coin"
+        return row
     power = offer.get("power_w") or 0
     profile = next((p for p in profiles if power >= p.watts), None)
     if not profile:
@@ -81,7 +100,7 @@ def evaluate(offer, coin, market, assumptions):
     if market is None:
         row["reason"] = "Fresh pool rate and sell bids unavailable"
         return row
-    miner_factor = 1.0 - assumptions["qtc_miner_fee"] if coin == "QTC" else 1.0
+    miner_factor = 1.0 - (assumptions["qtc_miner_fee"] if coin == "QTC" else MINER_FEES.get(coin, 0))
     quantity = (profile.rate * market["coins_per_unit_day"]
                 * assumptions["productive"] * miner_factor)
     row["coins_day"] = quantity

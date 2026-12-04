@@ -16,7 +16,8 @@ import zlib
 BODY_LIMIT = 12 * 1024 * 1024
 IDLE_SECONDS = 90
 MAX_PER_ORIGIN = 3
-ORIGINS = ("cloud.vast.ai", "app.peryn.ai", "api.kraken.com", "pool.kryptex.com", "big.one")
+ORIGINS = ("cloud.vast.ai", "app.peryn.ai", "api.kraken.com", "pool.kryptex.com", "big.one",
+           "api.gateio.ws", "rvn.2miners.com", "erg.2miners.com", "conflux.herominers.com")
 TLS = ssl.create_default_context()
 POOLS = {host: LifoQueue(MAX_PER_ORIGIN) for host in ORIGINS}
 for pool in POOLS.values():
