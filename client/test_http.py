@@ -7,7 +7,7 @@ import threading
 
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
-        assert self.path == "/api/v1/offers?coin=PRL&state=positive&limit=10"
+        assert self.path == self.server.expected_path
         self.send_response(self.server.status)
         self.end_headers()
         self.wfile.write(b'{"fixture":true}')
@@ -20,9 +20,12 @@ with HTTPServer(("127.0.0.1", 0), Fixture) as server:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        for status, exit_code in [(200, 0), (503, 1)]:
+        for status, exit_code, offset in [(200, 0, 0), (200, 0, 10), (503, 1, 0)]:
             server.status = status
-            run = subprocess.run([sys.argv[1], str(server.server_port)], capture_output=True, timeout=10)
+            server.expected_path = "/api/v1/offers?coin=PRL&state=positive&limit=10"
+            if offset:
+                server.expected_path += f"&offset={offset}"
+            run = subprocess.run([sys.argv[1], str(server.server_port), str(offset)], capture_output=True, timeout=10)
             assert run.returncode == exit_code and run.stdout == b'{"fixture":true}', run
     finally:
         server.shutdown()

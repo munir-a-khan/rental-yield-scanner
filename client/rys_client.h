@@ -29,6 +29,10 @@ void rys_client_close_v1(rys_client *client);
  * Release the response before reusing it. */
 rys_http_result rys_client_query_v1(rys_client *client, rys_resource resource,
     const char *coin, const char *state, unsigned limit, rys_response_v1 *response);
+/* Continue a list using the previous page's offset + count while has_more
+ * is true. Check generated_at across pages when collecting one snapshot. */
+rys_http_result rys_client_query_page_v1(rys_client *client, rys_resource resource,
+    const char *coin, const char *state, unsigned limit, unsigned offset, rys_response_v1 *response);
 void rys_response_free_v1(rys_response_v1 *response);
 #ifdef __cplusplus
 }

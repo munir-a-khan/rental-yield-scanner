@@ -81,18 +81,25 @@ static int filter_ok(const char *word)
 rys_http_result rys_client_query_v1(rys_client *client, rys_resource resource,
     const char *coin, const char *state, unsigned limit, rys_response_v1 *response)
 {
+    return rys_client_query_page_v1(client, resource, coin, state, limit, 0, response);
+}
+
+rys_http_result rys_client_query_page_v1(rys_client *client, rys_resource resource,
+    const char *coin, const char *state, unsigned limit, unsigned offset, rys_response_v1 *response)
+{
     static const char *const resources[] = {"status", "offers", "windows"};
-    char url[180], page[24] = "";
+    char url[180], page[24] = "", skip[24] = "";
     if (!response) return RYS_HTTP_INVALID;
     *response = (rys_response_v1){0};
-    if (!client || (unsigned)resource > RYS_WINDOWS || limit > 100 ||
+    if (!client || (unsigned)resource > RYS_WINDOWS || limit > 100 || offset > 1000000 ||
         !filter_ok(coin) || !filter_ok(state) ||
-        (resource == RYS_STATUS && (coin || state || limit))) return RYS_HTTP_INVALID;
+        (resource == RYS_STATUS && (coin || state || limit || offset))) return RYS_HTTP_INVALID;
     if (limit) snprintf(page, sizeof(page), "limit=%u", limit);
-    int n = snprintf(url, sizeof(url), "http://127.0.0.1:%u/api/v1/%s%s%s%s%s%s%s%s%s",
+    if (offset) snprintf(skip, sizeof(skip), "%coffset=%u", (coin || state || limit) ? '&' : '?', offset);
+    int n = snprintf(url, sizeof(url), "http://127.0.0.1:%u/api/v1/%s%s%s%s%s%s%s%s%s%s",
         (unsigned)client->port, resources[resource], (coin || state || limit) ? "?" : "",
         coin ? "coin=" : "", coin ? coin : "", coin && state ? "&" : "",
-        state ? "state=" : "", state ? state : "", limit && (coin || state) ? "&" : "", page);
+        state ? "state=" : "", state ? state : "", limit && (coin || state) ? "&" : "", page, skip);
     if (n < 0 || (size_t)n >= sizeof(url)) return RYS_HTTP_INVALID;
     struct buffer body = {0};
     CURL *session = client->session;

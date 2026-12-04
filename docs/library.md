@@ -23,7 +23,7 @@ Provide the pool's coin payout per work unit per day, the productive fraction, m
 
 ## Query live results
 
-Start `docker compose up -d` or `python3 service.py` in the checkout. Run `./build/client/rys-live` to print the JSON response for up to ten positive Pearl offers. Its optional argument is the local port. It exits nonzero on an HTTP or transport error. A successfully returned snapshot may be stale or have missing markets. Inspect its timestamp, source errors and pagination fields.
+Start `docker compose up -d` or `python3 service.py` in the checkout. Run `./build/client/rys-live` to print the JSON response for up to ten positive Pearl offers. Its optional arguments are the local port and page offset. Use `rys_client_query_page_v1` to continue a list while its `has_more` field is true. Check that `generated_at` matches across pages. The example exits nonzero on an HTTP or transport error. A successfully returned snapshot may be stale or have missing markets.
 
 A C caller opens a client with `rys_client_open_v1(8787)`, calls `rys_client_query_v1` with `RYS_STATUS`, `RYS_OFFERS` or `RYS_WINDOWS`, then frees the response with `rys_response_free_v1`. Reuse a handle for sequential requests and close it with `rys_client_close_v1`. The live client returns owned, length-delimited JSON and supplies connect and total timeouts. The HTTP API supports additional filters and pagination. [C client example](../client/example.c) · [HTTP contract](../openapi.json) · [libcurl write callback](https://curl.se/libcurl/c/CURLOPT_WRITEFUNCTION.html)
 
