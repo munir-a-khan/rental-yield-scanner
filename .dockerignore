@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!scan.py
+!settings.json
+!economics.py
+!history.py
+!markets.py
+!netread.py
+!rentals.py
+!report.py
+!service.py

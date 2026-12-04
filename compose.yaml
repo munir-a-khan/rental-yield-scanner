@@ -1,0 +1,19 @@
+services:
+  scanner:
+    build: .
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:${SCANNER_PORT:-8787}:8787"
+    volumes:
+      - scanner-data:/data
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    stop_grace_period: 20s
+
+volumes:
+  scanner-data:

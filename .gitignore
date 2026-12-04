@@ -1,0 +1,14 @@
+.env
+.env.*
+*.env
+data/
+private/
+dashboard.html
+*.sqlite*
+*.db
+*.log
+*.pem
+*.key
+.venv/
+__pycache__/
+.DS_Store

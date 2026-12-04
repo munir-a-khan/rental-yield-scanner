@@ -1,0 +1,9 @@
+{
+  "interval": 60,
+  "productive": 0.95,
+  "sell_fee": 0.004,
+  "qtc_miner_fee": 0.025,
+  "download_gb": 2.0,
+  "upload_gb": 0.1,
+  "average_hours": 6.0
+}
