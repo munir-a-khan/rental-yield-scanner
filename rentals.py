@@ -77,6 +77,7 @@ def _read_offer(row, gpu, kind, observed):
         flags.append("Effective CPU allocation missing or reported as zero")
     return {
         "id": str(offer_id), "provider": "Vast.ai", "gpu": gpu, "kind": kind,
+        "rental_observed_at": observed,
         "price_hour": price, "up_gb": up_gb, "down_gb": down_gb,
         "reliable": reliability, "power_w": power, "gpu_ram_mb": vram,
         "up_mbps": up_mbps, "down_mbps": down_mbps, "storage_gb": DISK_GB,

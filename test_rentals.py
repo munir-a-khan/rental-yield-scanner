@@ -53,6 +53,7 @@ class TestVastOffers(unittest.TestCase):
     def test_rental_hours_bound_uses_shorter_remaining_term(self):
         base = self.get_snapshot([self.row])
         t = base["observed_at"]
+        self.assertEqual(base["offers"][0]["rental_observed_at"], t)
         self.assertIsNone(base["offers"][0]["max_hours"])
         samples = [
             ({"duration": 3600, "end_date": t + 7200}, 1),
